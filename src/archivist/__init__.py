@@ -84,6 +84,7 @@ from archivist.services.internet_archive import (
     InternetArchiveUploadOptions,
     InternetArchiveUploadResult,
     InternetArchiveUserStatus,
+    SpamRejectionError,
 )
 
 __version__ = "1.6.2"
@@ -166,6 +167,7 @@ __all__ = [
     "Searcher",
     "ServiceError",
     "ServiceStatus",
+    "SpamRejectionError",
     "TLSVerificationError",
     "__version__",
     "parse_retry_after",

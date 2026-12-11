@@ -40,6 +40,7 @@ from archivist.services.internet_archive.item_models import (
     InternetArchiveUploadLimit,
     InternetArchiveUploadOptions,
     InternetArchiveUploadResult,
+    SpamRejectionError,
 )
 from archivist.services.internet_archive.models import (
     InternetArchiveAccount,
@@ -116,4 +117,5 @@ __all__ = [
     "InternetArchiveUploadOptions",
     "InternetArchiveUploadResult",
     "InternetArchiveUserStatus",
+    "SpamRejectionError",
 ]

@@ -16,6 +16,7 @@ from archivist.core._pickling import frozen_getstate, frozen_setstate
 from archivist.core.errors import (
     InvalidOptionError,
     OptionCombinationError,
+    RateLimitError,
     ServiceError,
 )
 
@@ -513,6 +514,16 @@ class InternetArchiveUploadLimit:
     def __post_init__(self) -> None:
         """Copy counters into a read-only mapping."""
         object.__setattr__(self, "counters", MappingProxyType(dict(self.counters)))
+
+
+class SpamRejectionError(RateLimitError):
+    """Internet Archive refused a write because the content looks like spam.
+
+    IA sends this refusal as HTTP 503, usually with the ``SlowDown`` code it
+    also uses for throttling, so it stays a ``RateLimitError`` for existing
+    callers. Retrying the same request unchanged will not help. Inspect
+    ``service_message`` and ``service_resource`` for IA's explanation.
+    """
 
 
 class InternetArchiveUploadError(ServiceError):

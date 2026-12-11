@@ -27,6 +27,7 @@ MAX_MESSAGE_LENGTH = 1024
 MAX_HEADER_LENGTH = 256
 MAX_ASYNC_READ_SECONDS = 1.0
 # x-amz-request-id is the S3 request ID header. No speculative Archive headers.
+_XML_FIELDS = frozenset({"Code", "Message", "Resource", "RequestId"})
 _HEADERS = frozenset({"content-type", "retry-after", "x-amz-request-id"})
 _URL = re.compile(r"(?i)https?://[^\s<>\"']+")
 _CREDENTIAL = re.compile(
@@ -86,7 +87,7 @@ def _body_fields(body: object) -> Mapping[str, object]:
                 return {
                     child.tag.rsplit("}", 1)[-1]: child.text
                     for child in root
-                    if child.tag.rsplit("}", 1)[-1] in {"Code", "Message", "RequestId"}
+                    if child.tag.rsplit("}", 1)[-1] in _XML_FIELDS
                 }
     except (ValueError, RecursionError, ElementTree.ParseError):
         pass
@@ -99,7 +100,7 @@ def parse_response_diagnostics(
     """Extract recognized fields, never full bodies, arbitrary headers, or URLs.
 
     JSON recognizes top-level error/message/detail/reason strings and S3-style
-    Code/Message/RequestId. HTML and plain text yield headers only.
+    Code/Message/Resource/RequestId. HTML and plain text yield headers only.
     """
     safe_headers = {
         key.lower(): value
@@ -120,6 +121,7 @@ def parse_response_diagnostics(
     return ServiceDiagnostics(
         service_code=_safe_text(fields.get("Code"), MAX_FIELD_LENGTH),
         service_message=_safe_text(message, MAX_MESSAGE_LENGTH),
+        service_resource=_safe_text(fields.get("Resource"), MAX_MESSAGE_LENGTH),
         request_id=_safe_text(fields.get("RequestId"), MAX_FIELD_LENGTH)
         or safe_headers.get("x-amz-request-id"),
         request_phase=request_phase,

@@ -33,6 +33,7 @@ class ServiceDiagnostics(TypedDict, total=False):
 
     service_code: str | None
     service_message: str | None
+    service_resource: str | None
     request_id: str | None
     request_phase: str | None
     retry_after: float | datetime | None
@@ -61,6 +62,7 @@ class ServiceError(ArchivistError):
         status_code: int | None = None,
         service_code: str | None = None,
         service_message: str | None = None,
+        service_resource: str | None = None,
         request_id: str | None = None,
         request_phase: str | None = None,
         retry_after: float | datetime | None = None,
@@ -73,6 +75,7 @@ class ServiceError(ArchivistError):
         self.status_code = status_code
         self.service_code = service_code
         self.service_message = service_message
+        self.service_resource = service_resource
         self.request_id = request_id
         self.request_phase = request_phase
         self.retry_after = retry_after

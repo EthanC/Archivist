@@ -46,6 +46,7 @@ from archivist.services.internet_archive.item_models import (
     InternetArchiveUploadFile,
     InternetArchiveUploadLimit,
     InternetArchiveUploadOptions,
+    SpamRejectionError,
     _normalize_metadata,
     _text_values,
     _validate_identifier,
@@ -63,6 +64,8 @@ _SERVICE = "Internet Archive"
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
 _ADMIN_BLOCKED = 2
+# The official ``ia`` client matches this phrase in 503 bodies to stop retrying.
+_SPAM_PHRASE = "appears to be spam"
 _GENERATED_SUFFIXES = (
     "_meta.xml",
     "_files.xml",
@@ -101,6 +104,17 @@ async def async_raise_for_item_status(
     )
 
 
+def _is_spam_refusal(diagnostics: ServiceDiagnostics) -> bool:
+    """Look for IA's spam phrase in either explanation field, ignoring case."""
+    return any(
+        _SPAM_PHRASE in (text or "").casefold()
+        for text in (
+            diagnostics.get("service_message"),
+            diagnostics.get("service_resource"),
+        )
+    )
+
+
 def _raise_item_status(
     status: int,
     diagnostics: ServiceDiagnostics,
@@ -109,12 +123,18 @@ def _raise_item_status(
     """Classify status while preserving the shared bounded diagnostics.
 
     HTTP 429, and HTTP 503 with a ``SlowDown`` code or a ``Retry-After``
-    header, raise ``RateLimitError``. Every Internet Archive item and task
-    request uses this one rule.
+    header, raise ``RateLimitError``. HTTP 503 whose explanation says the
+    content appears to be spam raises its subclass ``SpamRejectionError``,
+    whatever the code. Every Internet Archive item and task request uses this
+    one rule.
     """
     message = f"Internet Archive item request returned HTTP {status}"
     if status in authentication_statuses:
         raise AuthenticationError(
+            message, service=_SERVICE, status_code=status, **diagnostics
+        )
+    if status == HTTPStatus.SERVICE_UNAVAILABLE and _is_spam_refusal(diagnostics):
+        raise SpamRejectionError(
             message, service=_SERVICE, status_code=status, **diagnostics
         )
     if status == HTTPStatus.TOO_MANY_REQUESTS or (

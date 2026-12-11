@@ -364,6 +364,7 @@ try:
 except (InternetArchiveUploadError, InternetArchiveRecoveryError) as error:
     cause = error.cause
     print(cause.status_code, cause.service_code, cause.service_message)
+    print(cause.service_resource)
     print(cause.request_id, cause.request_phase)
     print(cause.retry_after, cause.retry_after_raw)
     print(error.failed_file, error.result.files)
@@ -403,10 +404,29 @@ headers from an earlier successful request.
 Every Internet Archive request uses one rate-limit rule. HTTP 429, and HTTP 503
 with a `SlowDown` code or a `Retry-After` header, raise `RateLimitError`. A 503
 with neither raises `InvalidServiceResponseError`. In both cases the error keeps
-`status_code`, `service_code`, `service_message`, `request_id`,
-`request_phase`, and any `retry_after`, so callers that branch on those fields
+`status_code`, `service_code`, `service_message`, `service_resource`,
+`request_id`, `request_phase`, and any `retry_after`, so callers that branch on those fields
 keep working. Before 1.6.0, a 503 `SlowDown` raised
 `InvalidServiceResponseError` outside the task methods.
+
+Internet Archive can also refuse content it considers spam with HTTP 503, which
+otherwise looks like throttling. A 503 whose `service_message` or
+`service_resource` contains `appears to be spam`, in any case, raises
+`SpamRejectionError`. It subclasses `RateLimitError`, so catch it first. Retrying
+the same request unchanged will not help; stop and review the item's metadata and
+files, or contact Internet Archive. Uploads expose it as `error.cause`:
+
+```python
+from archivist import InternetArchiveUploadError, SpamRejectionError
+
+try:
+    result = client.upload(["example.txt"], options)
+except InternetArchiveUploadError as error:
+    if isinstance(error.cause, SpamRejectionError):
+        print("Refused as spam:", error.cause.service_resource)
+    raise
+```
+
 S3 codes such as `SlowDown`, `ServiceUnavailable`,
 and unrecognized future codes remain strings. The library does not infer an
 application retry policy from a code or replay a create/file PUT. HTTP 200 with

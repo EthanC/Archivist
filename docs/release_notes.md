@@ -1,3 +1,21 @@
+# 1.6.2 release notes
+
+## Added
+
+- `service_resource` on `ServiceError` and its subclasses: the sanitized
+  `Resource` text from an S3 error, bounded to 1,024 characters. Internet
+  Archive often puts the specific reason for a refusal there. `service_message`
+  and exception text are unchanged.
+- `SpamRejectionError`, raised when Internet Archive answers HTTP 503 and its
+  message or resource text contains `appears to be spam`. Retrying the same
+  request unchanged will not help. It subclasses `RateLimitError`, so existing
+  handlers still catch it; check for it first to stop retrying.
+
+## Known limitations
+
+- The spam phrase comes from the official `ia` client. It has not yet been
+  confirmed against a spam refusal captured by Archivist.
+
 # 1.6.1 release notes
 
 ## Fixed

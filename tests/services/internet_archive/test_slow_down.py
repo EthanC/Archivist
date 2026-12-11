@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import pickle
 from collections.abc import AsyncIterator, Callable
 from io import BytesIO
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 import pytest_asyncio
@@ -19,8 +21,11 @@ from archivist import (
     InvalidServiceResponseError,
     RateLimitError,
     ServiceError,
+    SpamRejectionError,
 )
-from tests.conftest import s3_error
+from archivist.core._http import ResponseLike
+from archivist.services.internet_archive._items import raise_for_item_status
+from tests.conftest import FIXTURES, s3_error
 from tests.services.internet_archive import test_item_recovery as recovery
 from tests.services.internet_archive import test_multipart as multipart
 from tests.services.internet_archive.test_item_recovery import Client, resolve
@@ -30,6 +35,10 @@ if TYPE_CHECKING:
 
 Response = tuple[int, str, dict[str, str]]
 Call = Callable[[Client, Path], object]
+
+SPAM_XML = (FIXTURES / "internet_archive" / "s3_spam_refusal.xml").read_text(
+    encoding="utf-8"
+)
 
 # Each variant: (response, expected type, expected service_code, retry_after).
 VARIANTS: dict[str, tuple[Response, type[ServiceError], str | None, float | None]] = {
@@ -237,3 +246,53 @@ async def test_every_path_uses_one_rate_limit_rule(
     if service_code is not None:
         assert cause.service_message == "fixture SlowDown"
         assert cause.request_id == "fixture-request-id"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path_name", ["upload-create", "multipart-initiate"])
+async def test_spam_refusal_is_distinct_and_survives_pickle(
+    ia_endpoints: ServerState, client: Client, tmp_path: Path, path_name: str
+) -> None:
+    """Both transports expose IA's reason, also after crossing a process boundary."""
+    method, path, _, setup, call, phase = PATHS[path_name]
+    setup(ia_endpoints)
+    ia_endpoints.queued_responses[method, path] = [(503, SPAM_XML, {})]
+    with pytest.raises(ServiceError) as raised:
+        await resolve(call(client, tmp_path))
+    for error in (raised.value, pickle.loads(pickle.dumps(raised.value))):
+        cause = getattr(error, "cause", None)
+        assert type(cause) is SpamRejectionError
+        assert isinstance(cause, RateLimitError)
+        assert cause.status_code == 503  # noqa: PLR2004
+        assert cause.request_phase == phase
+        assert cause.service_code == "SlowDown"
+        assert cause.service_message == "Please reduce your request rate."
+        assert cause.service_resource == (
+            "Your upload appears to be spam. Uploader: <redacted-email>"
+        )
+        assert "spam" not in f"{error} {cause}"
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "error_type"),
+    [
+        (503, "<Error><Message>This APPEARS to be Spam</Message></Error>", "spam"),
+        (503, "<Error><Resource>It Appears To Be SPAM</Resource></Error>", "spam"),
+        (503, "<Error><Resource>not spam</Resource></Error>", "response"),
+        (429, SPAM_XML, "rate"),
+        (400, SPAM_XML, "response"),
+    ],
+)
+def test_spam_rule_needs_a_503_and_the_phrase(
+    status: int, body: str, error_type: str
+) -> None:
+    """Match either field in any case, without a code, and only for HTTP 503."""
+    expected = {
+        "spam": SpamRejectionError,
+        "rate": RateLimitError,
+        "response": InvalidServiceResponseError,
+    }[error_type]
+    response = SimpleNamespace(status_code=status, text=body, headers={})
+    with pytest.raises(ServiceError) as raised:
+        raise_for_item_status(cast("ResponseLike", response))
+    assert type(raised.value) is expected

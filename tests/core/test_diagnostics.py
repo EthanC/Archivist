@@ -55,12 +55,14 @@ def test_s3_fields_remain_strings(namespace: str, code: str) -> None:
     """Retain unknown codes and namespace-independent S3 support identifiers."""
     data = parse_response_diagnostics(
         f"<Error{namespace}><Code>{code}</Code><Message>Try later</Message>"
-        "<RequestId>request-123</RequestId><Resource>private</Resource></Error>",
+        "<RequestId>request-123</RequestId><Resource>/item/file</Resource>"
+        "<HostId>private</HostId></Error>",
         {"x-amz-request-id": "header-id"},
         request_phase="item-create",
     )
     assert data["service_code"] == code
     assert data["service_message"] == "Try later"
+    assert data["service_resource"] == "/item/file"
     assert data["request_id"] == "request-123"
     assert data["request_phase"] == "item-create"
     assert "private" not in repr(data)
@@ -81,7 +83,50 @@ def test_archive_simulation_fixture_matches_the_documented_s3_error_shape() -> N
     data = parse_response_diagnostics(body, {})
     assert data["service_code"] == "SlowDown"
     assert data["service_message"] == "Please reduce your request rate."
+    assert data["service_resource"] == (
+        "simulated error caused by x-(amz|archive)-simulate-error, "
+        "try x-archive-simulate-error:help"
+    )
     assert data["request_id"] == "fixture-request-id"
+
+
+@pytest.mark.parametrize(
+    "resource", ["", "<Resource/>", "<Resource></Resource>", "<Resource>  </Resource>"]
+)
+def test_missing_or_empty_resource_is_none(resource: str) -> None:
+    """An absent explanation leaves the other S3 fields intact."""
+    data = parse_response_diagnostics(
+        f"<Error><Code>SlowDown</Code>{resource}</Error>", {}
+    )
+    assert data["service_resource"] is None
+    assert data["service_code"] == "SlowDown"
+
+
+def test_resource_is_bounded_and_kept_out_of_the_message() -> None:
+    """Cap long text, and never use Resource as the service message."""
+    data = parse_response_diagnostics(
+        f"<Error><Resource>{'r' * 2000}</Resource></Error>", {}
+    )
+    assert data["service_resource"] == "r" * MAX_MESSAGE_LENGTH
+    assert data["service_message"] is None
+
+
+@pytest.mark.parametrize(
+    ("resource", "expected"),
+    [
+        ("see https://example.invalid/?sig=secret now", "see [redacted-url] now"),
+        ("denied password=secret", "denied [redacted-credential]"),
+        ("denied LOW access:secret", "denied [redacted-credential]"),
+        ("from secret@example.invalid today", "from <redacted-email> today"),
+        ("from secret&amp;#64;example.invalid today", "from <redacted-email> today"),
+    ],
+)
+def test_resource_is_redacted(resource: str, expected: str) -> None:
+    """Resource may name the uploader, so it gets the same redaction as Message."""
+    data = parse_response_diagnostics(
+        f"<Error><Resource>{resource}</Resource></Error>", {}
+    )
+    assert data["service_resource"] == expected
 
 
 @pytest.mark.parametrize(
@@ -254,6 +299,7 @@ def test_service_subclasses_pickle_diagnostics(error_type: type[ServiceError]) -
         service="Internet Archive",
         service_code="SlowDown",
         service_message="Try later",
+        service_resource="/item/file",
         request_id="id",
         request_phase="item-create",
         retry_after=12.0,

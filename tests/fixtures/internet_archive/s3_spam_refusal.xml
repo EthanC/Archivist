@@ -1,0 +1,3 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!-- Synthetic: modeled on s3_slow_down.xml and the phrase the official ia client matches. Replace with a captured reply. -->
+<Error><Code>SlowDown</Code><Message>Please reduce your request rate.</Message><Resource>Your upload appears to be spam. Uploader: uploader@example.invalid</Resource><RequestId>fixture-request-id</RequestId></Error>

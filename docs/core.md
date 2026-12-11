@@ -9,6 +9,7 @@ share these fields, including `RateLimitError.retry_after` and
 | --- | --- | --- |
 | `service_code` | `str \| None` | Recognized server code, including unknown S3 codes, bounded to 256 characters. |
 | `service_message` | `str \| None` | Sanitized server explanation, bounded to 1,024 characters. |
+| `service_resource` | `str \| None` | Sanitized S3 `Resource` text, bounded to 1,024 characters. Internet Archive often puts the specific reason for a refusal here. It is never added to `service_message` or the exception text. |
 | `request_id` | `str \| None` | XML/JSON `RequestId`, otherwise `x-amz-request-id`, bounded to 256 characters. |
 | `request_phase` | `str \| None` | The failed request step. |
 | `retry_after` | `float \| datetime \| None` | Finite nonnegative relative delay or timezone-aware UTC HTTP date. Malformed values yield `None`. |
@@ -18,7 +19,7 @@ share these fields, including `RateLimitError.retry_after` and
 The parser accepts complete bodies of at most 16 KiB measured as UTF-8. Larger
 bodies are discarded for diagnostics rather than parsed from a truncated prefix.
 It recognizes S3 `<Error>` XML, with or without a namespace, containing `Code`,
-`Message`, and `RequestId`. JSON objects support those same case-sensitive fields
+`Message`, `Resource`, and `RequestId`. JSON objects support those same case-sensitive fields
 and the existing string explanation fields `error`, `message`, `detail`, and
 `reason`. It ignores unknown fields and nested objects. HTML, plain text, empty
 bodies, malformed JSON/XML, and XML containing entity or DTD declarations produce
